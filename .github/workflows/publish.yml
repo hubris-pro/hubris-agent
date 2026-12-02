@@ -1,12 +1,15 @@
-# Выкладка «Hubris — агент для кода» в Visual Studio Marketplace и Open VSX.
+# Выкладка «Hubris — агент для кода» в Visual Studio Marketplace, Open VSX и магазин OpenIDE.
 #
 # Файлы собираются в основном репозитории Hubris (apps/vscode: package:all — шесть .vsix; apps/intellij: buildPlugin —
 # zip для OpenIDE) и прикладываются к выпуску здесь вместе с SHA256SUMS. Выпуск опубликован — сразу выкладка:
 #   - Marketplace — Trusted Publishing (OIDC, без токена; политика «Release workflow» у издателя hubris, без окружения:
 #     появится `environment:` в задаче — дописать то же имя в политику, иначе обмен токена не пройдёт);
 #   - Open VSX — секрет репозитория OVSX_PAT (токен только на namespace hubris, только публикация).
-# Повторный запуск того же выпуска безопасен: уже выложенная версия пропускается (--skip-duplicate).
-# Zip для OpenIDE загружается в кабинет marketplace.openide.ru руками: способа выложить его отсюда нет.
+#   - магазин OpenIDE (marketplace.openide.ru) — секрет репозитория OPENIDE_TOKEN: Publish token плагина из кабинета
+#     admin.marketplace.openide.ru (Plugin info → Publish token; выпустить новый — там же, прежний отзывается).
+#     Загрузка — POST /api/updates/upload сервера plugins.openide.ru, описание API — /v3/api-docs там же.
+# Повторный запуск того же выпуска безопасен: уже выложенная версия пропускается.
+# Магазины выкладываются отдельными задачами: сбой одного не мешает другому, а «Re-run failed jobs» повторяет только его.
 name: publish
 
 on:
@@ -64,3 +67,44 @@ jobs:
             npx --yes ovsx@1.4.0 publish --skip-duplicate --packagePath "$f" \
               || { sleep 15; npx --yes ovsx@1.4.0 publish --skip-duplicate --packagePath "$f"; }
           done
+
+  openide:
+    runs-on: ubuntu-latest
+    env:
+      TAG: ${{ github.event.release.tag_name || inputs.tag }}
+      OPENIDE_API: https://plugins.openide.ru
+      # Номер плагина pw.hubris.agent в магазине OpenIDE (поле Id в кабинете).
+      OPENIDE_PLUGIN_ID: 473
+    steps:
+      - name: Zip выпуска и его сумма
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          zip="hubris-agent-${TAG#v}.zip"
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --dir out --pattern "$zip" --pattern SHA256SUMS
+          cd out
+          sha256sum --check --ignore-missing SHA256SUMS
+          # --ignore-missing молчит о файле, которого нет в суммах: zip обязан там быть.
+          awk '{ n = $2; sub(/^\*/, "", n); print n }' SHA256SUMS | grep -qxF "$zip" || { echo "нет суммы: $zip"; exit 1; }
+
+      - name: Магазин OpenIDE
+        env:
+          OPENIDE_TOKEN: ${{ secrets.OPENIDE_TOKEN }}
+        run: |
+          version="${TAG#v}"
+          # Список версий плагина открыт без токена; по умолчанию сервер отдаёт только 8 последних.
+          versions() { curl -fsS --retry 3 "$OPENIDE_API/api/plugins/$OPENIDE_PLUGIN_ID/updates?size=1000" | jq -r '.[].version'; }
+          listed=$(versions)
+          if grep -qxF "$version" <<< "$listed"; then
+            echo "версия $version уже в магазине OpenIDE"
+            exit 0
+          fi
+          if ! curl -sS --fail-with-body -o upload.json -H "Authorization: Bearer $OPENIDE_TOKEN" \
+            -F "file=@out/hubris-agent-$version.zip" "$OPENIDE_API/api/updates/upload"; then
+            echo "магазин OpenIDE отклонил загрузку:"
+            cat upload.json
+            exit 1
+          fi
+          jq '{id, version, since, until, channel, hidden}' upload.json
+          listed=$(versions)
+          grep -qxF "$version" <<< "$listed" || { echo "магазин принял файл, но версии $version в списке нет"; exit 1; }
