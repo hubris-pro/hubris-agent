@@ -6,8 +6,10 @@
 #     появится `environment:` в задаче — дописать то же имя в политику, иначе обмен токена не пройдёт);
 #   - Open VSX — секрет репозитория OVSX_PAT (токен только на namespace hubris, только публикация).
 #   - магазин OpenIDE (marketplace.openide.ru) — секрет репозитория OPENIDE_TOKEN: Publish token плагина из кабинета
-#     admin.marketplace.openide.ru (Plugin info → Publish token; выпустить новый — там же, прежний отзывается).
-#     Загрузка — POST /api/updates/upload сервера plugins.openide.ru, описание API — /v3/api-docs там же.
+#     admin.marketplace.openide.ru (Plugin info → Publish token, там же он выпускается заново и отзывается).
+#     Загрузка — POST /api/updates/upload сервера plugins.openide.ru, описание API — /v3/api-docs там же. Название и
+#     описание карточки в кабинете закреплены (Pin name, Pin preview and description): загрузка их не меняет.
+#     Задача упала — тот же zip загружается в кабинете кнопкой Upload plugin.
 # Повторный запуск того же выпуска безопасен: уже выложенная версия пропускается.
 # Магазины выкладываются отдельными задачами: сбой одного не мешает другому, а «Re-run failed jobs» повторяет только его.
 name: publish
